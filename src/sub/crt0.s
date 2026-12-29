@@ -27,8 +27,10 @@ start:  move.w  #0x2700,%sr
         jmp     main
 err:    bra.s   err
 irq_nop: rte
-irq_gfx:
-        move.w  #0,gfx_busy
+irq_gfx:                                | start the next queued operation
+        movem.l %d0-%d1/%a0-%a1,-(%sp)
+        jsr     asic_next
+        movem.l (%sp)+,%d0-%d1/%a0-%a1
         rte
 irq_vbl:
         addq.w  #1,ticks
@@ -63,4 +65,36 @@ cloud_row:
         move.b  %d3,(%a0)+
         dbra    %d6,1b
         movem.l (%sp)+,%d2-%d6/%a2-%a5
+        rts
+
+| void trace_rows(s16 *out, const s16 *k_end, const s16 *p, u32 n, u32 mip)
+|   one ASIC trace vector per row; k is read backwards.  p: qx qy vx vy ox oy
+        .globl  trace_rows
+trace_rows:
+        movem.l %d2-%d7/%a2-%a4,-(%sp)
+        movem.l 40(%sp),%a0-%a2
+        move.l  52(%sp),%d7
+        move.l  56(%sp),%d6
+        movem.w (%a2),%d2-%d5
+        move.w  8(%a2),%a3
+        move.w  10(%a2),%a4
+        subq.w  #1,%d7
+1:      move.w  -(%a1),%d0
+        .irp    r, d2, d3, d4, d5
+        move.w  %d0,%d1
+        muls.w  %\r,%d1                 | 2.14 x 5.11
+        add.l   %d1,%d1
+        add.l   %d1,%d1
+        swap    %d1
+        .ifc    \r,d2
+        add.w   %a3,%d1
+        .endif
+        .ifc    \r,d3
+        add.w   %a4,%d1
+        .endif
+        asr.w   %d6,%d1
+        move.w  %d1,(%a0)+
+        .endr
+        dbra    %d7,1b
+        movem.l (%sp)+,%d2-%d7/%a2-%a4
         rts

@@ -43,4 +43,10 @@ static inline void sr_set(u32 s) { asm volatile("ldc %0,sr" : : "r"(s)); }
 #define DIVU_START(n, d) (R32(0xFFFFFF00) = (d), R32(0xFFFFFF04) = (n))
 #define DIVU_RESULT() ((s32)R32(0xFFFFFF04))
 static inline s32 divs(s32 n, s32 d) { u32 s = irq_off(); s32 r; DIVU_START(n, d); r = DIVU_RESULT(); sr_set(s); return r; }
+/* shifts and fixed-point products without the compiler's shift helpers (no barrel shifter) */
+#define SH14(v) ((s32)(s16)((u32)((v) << 2) >> 16))          /* v >> 14, result must fit 16 bits */
+#define SH16(v) ((s32)(s16)((u32)(v) >> 16))
+static inline s32 fmul16(s32 a, s32 b) {                      /* (a * b) >> 16 */
+  s32 h, l; asm("dmuls.l %2,%3\n\tsts mach,%0\n\tsts macl,%1\n\txtrct %0,%1" : "=&r"(h), "=&r"(l) : "r"(a), "r"(b) : "mach", "macl"); return l;
+}
 #endif

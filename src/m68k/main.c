@@ -26,7 +26,7 @@ static volatile u16 vcount, vdone; static u16 cd, pad, padnew;
 static u16 hud[3][64], satbuf[16 * 4], cram[64], hs[2], vs[2];
 static HostState host; static ViewState view; static SimInput in; static Sim localsim; static SimState sim; static SkyKey sky;
 static u16 img_yaw, img_image; static s16 img_hor = 96; static u16 subload, load68, thunder_seen;
-static u16 clouds_ok;
+static u16 clouds_ok, lastsw; static volatile u16 cdswaps, cdprof[4];
 
 static void vreg(u16 r, u16 v) { VCTRL = 0x8000 | r << 8 | v; }
 static void dma(u32 src, u32 dst_cmd, u16 words) {
@@ -48,8 +48,9 @@ void vint(void) {
       VCTRL32 = VRAM(dst); VDATA = V16(src);                 /* ...so patch the first by hand */
       if (part == CLOUD_PARTS - 1) { img_image = image; img_yaw = sh->yaw; img_hor = sh->horizon; clouds_ok = 1; }
     }
-    cp16((u16 *)&sim, (u16 *)&sh->sim, sizeof sim / 2); subload = sh->load;
+    cp16((u16 *)&sim, (u16 *)&sh->sim, sizeof sim / 2); subload = sh->load; cdprof[part] = sh->prof[1]; cdprof[3] = vcount - lastsw; lastsw = vcount;
     cp16((u16 *)&sh->in, (u16 *)&in, sizeof in / 2);
+    cdswaps++;
     V8(0xA12003) = 2;                                        /* back to the sub CPU */
   }
   dma((u32)satbuf & 0xffffff, VRAM(SPRITES), 64);
@@ -158,7 +159,7 @@ static const u8 season_v[4] = { 128, 170, 215, 60 }; static const char *const se
 static const char *const mode_n[4] = { "WALK ", "TOUR ", "FLY  ", "GLIDE" };
 static void clear(u16 r) { u16 i; for (i = 0; i < 64; i++) hud[r][i] = 0x8000 | T_FONT; }
 static void hud_draw(void) {
-  static u16 drawn = 99; u16 tm = ((u32)sim.time * 1440) >> 16, st = menu ? 10 : page;
+  static u16 drawn = 99; u16 tm = ((u32)sim.time * 1440) >> 16, tip = mode == 1 && page == 1 && !bench && (vcount & 511) < 256, st = menu ? 10 : vcount < 420 ? 11 : page * 2 + tip;
   if (st != drawn) { clear(0); clear(1); clear(2); drawn = st; }
   if (menu) {
     static const u8 pos[6][2] = { {0, 1}, {0, 21}, {1, 1}, {1, 21}, {2, 1}, {2, 21} }; int i;
@@ -169,16 +170,20 @@ static void hud_draw(void) {
     text(2, 1, "MODE"); text(2, 9, mode_n[mode]); text(2, 21, "BENCH"); text(2, 28, bench ? "RUNNING" : "OFF    ");
     return;
   }
+  if (st == 11) {
+    text(0, 13, "ULTRA DEMO 32X"); text(1, 3, cd ? "2XSH-2  2X68000  Z80  ASIC  VDPS" : "2XSH-2   68000   Z80   VDP  32XVDP");
+    text(2, 3, cd ? "SEGA CD FOUND - TOWER OF POWER ON" : "NO SEGA CD - RUNNING ON 32X ALONE"); return;
+  }
   if (!page) return;
   num(0, 1, tm / 60, 2, '0'); text(0, 3, ":"); num(0, 4, tm % 60, 2, '0'); text(0, 7, sim.weather < W_COUNT ? wname[sim.weather] : "");
   { static const char ring[33] = "N...ne..E...se..S...sw..W...nw.."; char b[14]; u16 a = view.yaw + 1024, i, h = a >> 11;
     for (i = 0; i < 13; i++) { char k = ring[(h + i - 6) & 31]; b[i] = k >= 'a' ? k - 32 : k; } b[13] = 0; text(0, 17, b); }
   num(0, 32, view.fps10 / 10, 2, ' '); text(0, 34, "."); num(0, 35, view.fps10 % 10, 1, '0'); text(0, 36, "FPS");
   bar(1, 1, "SHM", view.load >> 8); bar(1, 11, "SHS", view.load & 255); bar(1, 21, "68K", load68); bar(1, 31, cd ? "MCD" : "---", cd ? subload : 0);
-  if (mode == 1 && page == 1 && !bench && (vcount & 511) < 256) text(2, 1, "D-PAD TO EXPLORE  -  START FOR MENU    ");
+  if (tip) text(2, 1, "D-PAD: TAKE CONTROL    START: MENU");
   else {
-    text(2, 1, "RAYS"); num(2, 6, view.ksamp / 10, 3, ' '); text(2, 9, "K PIX"); num(2, 15, view.kpix / 10, 3, ' '); text(2, 18, "K SPR"); num(2, 24, view.sprites, 3, ' ');
-    text(2, 27, " "); num(2, 28, view.px >> 6, 4, '0'); text(2, 32, ","); num(2, 33, view.py >> 6, 4, '0'); text(2, 37, "  ");
+    num(2, 1, view.ksamp / 10, 3, ' '); text(2, 4, "K RAYS"); num(2, 11, view.kpix / 10, 3, ' '); text(2, 14, "K PIX"); num(2, 20, view.sprites, 3, ' '); text(2, 24, "SPR");
+    num(2, 29, view.px >> 6, 4, '0'); text(2, 33, ","); num(2, 34, view.py >> 6, 4, '0');
   }
 }
 static void input(void) {
@@ -214,8 +219,8 @@ static void sky_palette(void) {
   switch (slot++ & 3) {
   case 0: sky_eval(&sim, &sky); break;
   case 1:                                                    /* clouds: thin edges glow, thick cores darken */
-    for (i = 1; i < 16; i++) { int k = i < 5 ? 0 : (i - 4) * 23; cram[32 / 2 * 1 + 0 + i] = mixc(sky.lit, sky.shade, k);
-      if (i < 3) cram[16 + i] = mixc(sky.hor, sky.lit, 100 + i * 50); }
+    for (i = 0; i < 3; i++) mid[i] = (sky.zen[i] + sky.hor[i]) >> 1;
+    for (i = 1; i < 16; i++) { static const u8 thin[4] = { 0, 60, 130, 200 }; cram[16 + i] = i < 4 ? mixc(mid, sky.lit, thin[i]) : mixc(sky.lit, sky.shade, (i - 4) * 23); }
     break;
   case 2:                                                    /* distant mountains sink into the haze */
     { u8 rockl[3], rockd[3], snow[3]; for (i = 0; i < 3; i++) { static const u8 rl[3] = { 116, 122, 128 }, rd[3] = { 66, 78, 92 }; rockl[i] = (rl[i] * sky.light[i]) >> 8; rockd[i] = (rd[i] * sky.light[i]) >> 8; snow[i] = (236 * sky.light[i]) >> 8; }

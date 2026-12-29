@@ -5,7 +5,7 @@
 #include "audio_gen.h"
 typedef long long s64;
 u16 map0[128 * 128] __attribute__((aligned(16))), map1[128 * 128] __attribute__((aligned(16))), map2[128 * 128] __attribute__((aligned(16)));
-u16 detail[64 * 64] __attribute__((aligned(16)));
+u32 detail[64 * 64] __attribute__((aligned(16)));
 u8 spr_ram[SPR_RAM_SIZE] __attribute__((aligned(16)));
 Spr spr[MAX_SPR]; s16 bucket[NBUCKET];
 Frame frame; HostState host; ViewState view;
@@ -43,7 +43,7 @@ void world_stream(s32 x, s32 y, s16 fx, s16 fy) {
   }
 }
 void world_init(void) {
-  int i; const u32 *s = (const u32 *)ROM(ROMOFF_SPR_RAM); u32 *d = (u32 *)spr_ram; const u16 *q = (const u16 *)ROM(ROMOFF_DETAIL);
+  int i; const u32 *s = (const u32 *)ROM(ROMOFF_SPR_RAM); u32 *d = (u32 *)spr_ram; const u32 *q = (const u32 *)ROM(ROMOFF_DETAIL);
   for (i = 0; i < (int)(sizeof spr_ram + 3) / 4; i++) d[i] = s[i];
   for (i = 0; i < 64 * 64; i++) detail[i] = q[i];
   for (i = 0; i < 3; i++) lv[i].ox = lv[i].oy = 100000;
@@ -182,7 +182,7 @@ void sprites_build(void) {
   /* wildlife first so that it always fits */
   for (i = 0; i < ANIMALS; i++) if (host.sim.animal[i].info & 16) {
     u16 ax = host.sim.animal[i].x, ay = host.sim.animal[i].y, mat; s32 dx = (s16)(ax - cx), dy = (s16)(ay - cy);
-    s32 z = (dx * fx + dy * fy) >> 14, x = (dx * rx + dy * ry) >> 14;
+    s32 z = (dx * fx + dy * fy) >> 14, x = SH14(dx * rx + dy * ry);
     if (z < 96 || z > 60 * 64 || z > lim || iabs(x) > z) continue;
     mat = map0[((ay >> 6) & 127) << 7 | ((ax >> 6) & 127)]; if (mat & 32) continue;
     add_sprite(SPR_DEER0 + (host.sim.animal[i].info & 7), z, x, height_at(ax, ay, z), 128, host.sim.animal[i].info & 8);
@@ -190,29 +190,31 @@ void sprites_build(void) {
   if (lim > 7680) lim = 7680;
   /* grass and hay tufts are hashed out of the ground colour around the camera */
   { int gx = cx >> 6, gy = cy >> 6, swayt = f->vbl * (40 + f->wind); u32 snowy = host.sim.ground >> 8;
-    for (j = -12; j <= 12; j++) for (i = -12; i <= 12; i++) {
-      s32 wx = gx + i, wy = gy + j, dx = (wx << 6) + 32 - cx, dy = (wy << 6) + 32 - cy, z = (dx * fx + dy * fy) >> 14, x; u32 h; int m, hay, fr;
-      if (z < 90 || z > 12 * 64) continue;
+    s32 ox = (gx << 6) + 32 - cx, oy = (gy << 6) + 32 - cy, zr = (ox - 12 * 64) * fx + (oy - 12 * 64) * fy, zi = fx * 64, zj = fy * 64;
+    for (j = -12; j <= 12; j++, zr += zj) { s32 zz = zr; for (i = -12; i <= 12; i++, zz += zi) {      /* zz: depth in 1/64 m, .14 */
+      s32 wx, wy, dx, dy, z, x; u32 h; int m, hay, fr;
+      if (zz < 90 << 14 || zz > (12 * 64) << 14) continue;
+      wx = gx + i; wy = gy + j;
       m = map0[(wy & 127) << 7 | (wx & 127)] & 63;
       if (m < 1 || m > 10) continue; hay = m >= 7;
-      h = (wx & 1023) * 0x9E3779B1u ^ (wy & 1023) * 0x85EBCA77u; h ^= h >> 15;
+      h = (wx & 1023) * 0x9E3779B1u ^ (wy & 1023) * 0x85EBCA77u; h ^= h >> 16;
       if ((h & 255) > (hay ? 190u : 105u) || (snowy > 100 && (h & 256))) continue;
-      dx += ((h >> 8) & 63) - 32; dy += ((h >> 14) & 63) - 32; z = (dx * fx + dy * fy) >> 14; x = (dx * rx + dy * ry) >> 14;
-      if (z < 80 || iabs(x) > ((z * 3) >> 2) + 50) continue;
+      dx = ox + (i << 6) + ((h >> 8) & 63) - 32; dy = oy + (j << 6) + ((h >> 14) & 63) - 32; z = SH14(dx * fx + dy * fy); x = SH14(dx * rx + dy * ry);
+      if (z < 80 || iabs(x) > z - (z >> 2) + 50) continue;
       fr = SIN(swayt + (wx + wy) * 5000); fr = fr > 6000 ? 2 : fr < -6000 ? 0 : 1;
       add_sprite((hay ? SPR_HAY0 : SPR_GRASS0) + fr, z, x, ground((dx + cx) << 10, (dy + cy) << 10, 0), 90 + ((h >> 20) & 63), (h >> 26) & 1);
-    } }
+    } } }
   /* static objects, by 16 m sector */
   for (j = -8; j <= 8; j++) for (i = -8; i <= 8; i++) {
-    s32 bx = ((sx + i) << 10) - cx, by = ((sy + j) << 10) - cy, dx = bx + 512, dy = by + 512, z = (dx * fx + dy * fy) >> 14, x; int si;
+    s32 bx = ((sx + i) << 10) - cx, by = ((sy + j) << 10) - cy, dx = bx + 512, dy = by + 512, z = SH14(dx * fx + dy * fy), x; int si;
     if (z < -724 || z > lim + 724) continue;
-    x = (dx * rx + dy * ry) >> 14; if (iabs(x) > ((z * 95) >> 7) + 1300) continue;
+    x = SH14(dx * rx + dy * ry); if (iabs(x) > z - (z >> 2) + 1300) continue;
     si = ((sy + j) & 63) << 6 | ((sx + i) & 63); a = OBJIDX[si]; b = OBJIDX[si + 1];
     for (; a < b; a++) {
       u32 o = ((const u32 *)OBJECTS)[a]; int ty = (o >> 8) & 255;
       dx = bx + ((o >> 24) << 2); dy = by + (((o >> 16) & 255) << 2);
-      z = (dx * fx + dy * fy) >> 14; if (z < 56 || z > lim || z > far_of[ty]) continue;
-      x = (dx * rx + dy * ry) >> 14; if (iabs(x) > ((z * 95) >> 7) + 400) continue;
+      z = SH14(dx * fx + dy * fy); if (z < 56 || z > lim || z > far_of[ty]) continue;
+      x = SH14(dx * rx + dy * ry); if (iabs(x) > z - (z >> 2) + 400) continue;
       if (z > 5000 && ((o >> 17) & 1) && ty != OBJ_STONE) continue;          /* thin out the far woods */
       add_sprite(spr_of[ty], z, x, height_at(dx + cx, dy + cy, z), o & 255, (o >> 19) & 1);
     }

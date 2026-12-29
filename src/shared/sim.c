@@ -13,7 +13,7 @@ static const u8 target[W_COUNT][7] = {
   [W_SNOW]     = { 215,  90,   0, 220,  60, 255,   0 },
 };
 /* how fast each quantity follows its target (1/128 units per 8 ticks) */
-static const u8 rate[7] = { 24, 24, 40, 40, 40, 10, 14 };
+static const u8 rate[7] = { 30, 30, 48, 48, 40, 26, 26 };
 /* likely successors, picked at random */
 static const u8 next[W_COUNT][4] = {
   { W_FAIR, W_FAIR, W_FOG, W_CLEAR }, { W_CLEAR, W_OVERCAST, W_OVERCAST, W_FAIR },

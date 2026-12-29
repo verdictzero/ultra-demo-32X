@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from palette import BASE
 OUT = sys.argv[1] if len(sys.argv) > 1 else "build"
 G, M, D, R, W, F, F2 = 1, 7, 11, 15, 19, 22, 27
-RAMP = {"F": (22, 5), "L": (26, 3), "D": (11, 4), "R": (15, 4), "G": (2, 5), "M": (7, 4), "B": (15, 4),
+RAMP = {"F": (22, 5), "P": (1, 4), "L": (26, 3), "D": (11, 4), "R": (15, 4), "G": (2, 5), "M": (7, 4), "B": (15, 4),
         "red": (29, 1), "yel": (30, 1), "whi": (31, 1), "deer": (12, 3)}
 MATS = list(RAMP)
 
@@ -75,7 +75,7 @@ def pine(seed=3):
     for i in range(30):
         y = c.r.uniform(18, 112); wd = 32 * math.sin(math.pi * (y - 8) / 122) + 6
         x = 48 + c.r.uniform(-1, 1) * wd
-        c.leafball(x, y, c.r.uniform(9, 16), z=c.r.uniform(-3, 7), bias=.36 - (y - 60) * .002, squash=.52, dens=.84, gain=.46)
+        c.leafball(x, y, c.r.uniform(9, 16), "P", z=c.r.uniform(-3, 7), bias=.36 - (y - 60) * .002, squash=.52, dens=.84, gain=.46)
     return c
 def spruce(seed=4):
     c = Canvas(96, 224, seed); c.limb(48, 223, 48, 190, 4, 3.4, z=-2)
@@ -83,7 +83,7 @@ def spruce(seed=4):
         t = layer / 25; y = 10 + 196 * t; wd = 3 + 41 * t ** .82
         for k in range(int(5 + 13 * t)):
             u = c.r.uniform(-1, 1); x = 48 + u * wd; yy = y + abs(u) * 11 * t + c.r.uniform(-3, 3)
-            c.leafball(x, yy, 3.4 + 5.2 * t, z=layer * .7 - abs(u) * 3, bias=.30 - .16 * u + .1 * (layer % 3 == 0), squash=.62, dens=.86, gain=.62, grain=.13)
+            c.leafball(x, yy, 3.4 + 5.2 * t, "P", z=layer * .7 - abs(u) * 3, bias=.30 - .16 * u + .1 * (layer % 3 == 0), squash=.62, dens=.86, gain=.62, grain=.13)
     return c
 def dead(seed=5):
     c = Canvas(96, 176, seed); c.limb(48, 175, 47, 100, 5, 3.4, "D", .62)

@@ -16,7 +16,7 @@ void render_init(void) {
   static const u8 snap_m[N_SNAP] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 34, 38, 43, 48, 54, 60, 66, 72, 80, 88, 96, 104, 112, 120, 127 };
   u32 z = 256; int n = 0, k = 0, i, l;
 #define ADD(step) (slice_z[n++] = z, z += (step))
-  while (z < 4 * 256) ADD(z / 11 + 1);
+  while (z < 4 * 256) ADD(z / 16 + 1);
   while (z < 12 * 256) ADD(z * z / (170 * 256));
   while (z < 28 * 256) ADD(216);
   n_lerp = n;
@@ -42,12 +42,13 @@ int slices_until(u32 fogk) {               /* stop once everything is pure haze 
   return i;
 }
 static inline s32 bilin(s32 x, s32 y) {    /* 16.16 m -> height 1/1024 m, level 0 */
-  u32 ix = (x >> 16) & 127, iy = (y >> 16) & 127, fx = (x >> 8) & 255, fy = (y >> 8) & 255;
-  const u16 *r0 = map0 + (iy << 7), *r1 = map0 + (((iy + 1) & 127) << 7);
+  /* a map word with its material bits masked off already is a height in 1/1024 m */
+  u32 ix = ((u32)x >> 16) & 127, iy = ((u32)y >> 16) & 127; s16 fx = (u16)x >> 1, fy = (u16)y >> 1;
+  const u16 *r0 = (const u16 *)((const char *)map0 + (iy << 8)), *r1 = (const u16 *)((const char *)map0 + (((iy + 1) & 127) << 8));
   u32 ix1 = (ix + 1) & 127;
-  u32 a = r0[ix] >> 6, b = r0[ix1] >> 6, c = r1[ix] >> 6, d = r1[ix1] >> 6;
-  a = (a << 8) + (b - a) * fx; c = (c << 8) + (d - c) * fx;          /* 1/16 m, .8 */
-  return ((a << 8) + (s32)(c - a) * (s32)fy) >> 10;                  /* -> 1/1024 m */
+  s32 a = r0[ix] & 0xffc0, b = r0[ix1] & 0xffc0, c = r1[ix] & 0xffc0, d = r1[ix1] & 0xffc0;
+  a += SH16((s16)(b - a) * fx * 2); c += SH16((s16)(d - c) * fx * 2);
+  return a + SH16((s16)(c - a) * fy * 2);
 }
 s32 ground(s32 x, s32 y, u16 *mat) {
   if (mat) *mat = map0[((y >> 16) & 127) << 7 | ((x >> 16) & 127)] & 63;
@@ -74,8 +75,8 @@ void render_terrain(int cpu) {
       s32 px = x, py = y; int s;
       for (s = 0; s <= seg; s++) { rows[s] = K - bilin(px, py) * S; px += dx << 3; py += dy << 3; }
       p.x17 = x << 1; p.dx = dx << 1; p.y24 = y << 8; p.dy = dy << 8;
-      p.D = ((u32)(y << 10) & 0xffff0000) + ((x >> 4) & 0xffff);
-      p.dD = ((u32)(dy << 10) & 0xffff0000) + (dx >> 4);
+      p.D = ((u32)(y << 12) & 0xffff0000) + ((x >> 2) & 0xffff);   /* 1/16 m texels */
+      p.dD = ((u32)(dy << 12) & 0xffff0000) + (dx >> 2);
       p.lut = hazelut[l];
       slice_lerp(&p);
     } else {
@@ -103,7 +104,7 @@ void render_sprites(int cpu) {
     const u8 *clip = snap[s->snap]; const int h = m->h, flip = s->flip;
     if (c < c0) c = c0; if (ce > c1) ce = c1;
     if (c >= ce) continue;
-    u = ((s64)((c << 16) - s->xc) * tpp) >> 16;
+    u = fmul16((c << 16) - s->xc, tpp);
     for (; c < ce; c++, u += tpp) {
       int tc = u >> 16, y0, y1, lim; const u8 *sp; s32 v;
       if (tc >= m->cols) break;
@@ -114,8 +115,9 @@ void render_sprites(int cpu) {
       y0 = (s->top + sp[0] * ppt + 0xffff) >> 16; y1 = (s->top + sp[1] * ppt + 0xffff) >> 16;
       if (y0 < 0) y0 = 0; if (y1 > lim) y1 = lim;
       if (y1 <= y0) continue;
-      v = ((s64)((y0 << 16) - s->top) * tpp) >> 16;
-      if (flip) spr_run_flip(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0, s->haze);
+      v = fmul16((y0 << 16) - s->top, tpp);
+      if (!s->haze) (flip ? spr_near_flip : spr_near)(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0);
+      else if (flip) spr_run_flip(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0, s->haze);
       else spr_run(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0, s->haze);
       px += y1 - y0;
     }
@@ -148,5 +150,18 @@ void render_fx(int cpu) {
       *(volatile u8 *)(f->fbo + y * 320 + x) = 249;
       if (layer == 3 && x + 1 < c1) { *(volatile u8 *)(f->fbo + y * 320 + x + 1) = 249; if (y + 1 < VIEW_H) *(volatile u16 *)(f->fbo + (y + 1) * 320 + (x & ~1)) = x & 1 ? 249 : 249 << 8; }
     }
+  }
+  if (host.sim.time < 0x3600 || host.sim.time > 0xD400) if (f->rain < 30 && f->snow < 30) for (i = 0; i < 28; i++) {   /* fireflies, warm nights */
+    u32 r = hash(i * 7907), t = f->vbl + (r & 4095); s32 dx, dy, z, x, S, row; int px, on = (t >> 3) & 15;
+    if (on > 5) continue;                                    /* blink */
+    dx = ((((r & 0xffff) << 5) + (SIN(t * 90) << 1) - f->camx) & 0x1fffff) - 0x100000;      /* one 32 m block, repeated */
+    dy = ((((r >> 16) << 5) + (COS(t * 70 + r) << 1) - f->camy) & 0x1fffff) - 0x100000;
+    z = ((dx >> 8) * f->fx + (dy >> 8) * f->fy) >> 16; if (z < 100 || z > 960) continue;    /* 1/64 m */
+    x = ((dx >> 8) * f->rx + (dy >> 8) * f->ry) >> 16; S = divs(FOCAL * 4096, z);
+    px = 160 + ((x * S) >> 12); if (px < c0 || px >= c1 - 1) continue;
+    row = f->horizon + (((f->eye - bilin(f->camx + dx, f->camy + dy) - 700 - (SIN(t * 130 + r) >> 5)) * S) >> 16);
+    if (row < 0 || row >= VIEW_H - 1 || row >= snap[snap_of_z[z >> 5] & 31][px >> 1]) continue;
+    *(volatile u8 *)(f->fbo + row * 320 + px) = on == 0 || on == 5 ? 251 : 250;
+    if (z < 420) { *(volatile u8 *)(f->fbo + row * 320 + px + 1) = 251; *(volatile u8 *)(f->fbo + (row + 1) * 320 + px) = 251; }
   }
 }

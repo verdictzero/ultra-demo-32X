@@ -16,7 +16,7 @@ static void adjust(void) {                                /* season, snow and we
   for (i = 0; i < 32; i++) {
     int k = 0, w = 0;
     const u8 *b = basepal[i];
-    if (i >= 1 && i <= 10) k = 235, w = 190; else if (i >= 11 && i <= 14) k = 150, w = 160; else if (i >= 15 && i <= 18) k = 130, w = 190;
+    if (i >= 1 && i <= 10) k = i < 4 ? 120 + i * 30 : 235, w = 190; else if (i >= 11 && i <= 14) k = 150, w = 160; else if (i >= 15 && i <= 18) k = 130, w = 190;
     else if (i >= 22 && i <= 28) k = 120 + (i - 22) * 14, w = 220; else if (i == 0) w = 220; else w = 256;
     if (k) { int ramp = i <= 10 ? ((i - 1) % 6) * 10 : 0; k = (k * snow) >> 8; w = 256 - (((256 - w) * wet) >> 8);
       for (c = 0; c < 3; c++) {

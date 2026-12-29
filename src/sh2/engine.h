@@ -37,7 +37,7 @@ extern Spr spr[MAX_SPR];
 extern s16 bucket[NBUCKET];
 extern volatile Perf perf[2];
 extern u16 map0[128 * 128], map1[128 * 128], map2[128 * 128];
-extern u16 detail[64 * 64];
+extern u32 detail[64 * 64];
 extern u16 slice_z[MAX_SLICES];        /* 8.8 m */
 extern u8 snap_of_z[256];              /* by half metre */
 extern HostState host;
@@ -66,11 +66,13 @@ u16 rnd16(void);
 
 /* asm */
 typedef struct { u32 x17, y24, dx, dy; const u16 *map; s32 K; u32 S; const u16 *lut; u32 *yb, *yend; u32 fbcol; } SliceArgs;
-typedef struct { u32 x17, y24, dx, dy; const u16 *map; u32 D, dD; const u16 *lut; u32 *yb, *yend; u32 fbcol; const s32 *rows; const u16 *detail; } LerpArgs;
+typedef struct { u32 x17, y24, dx, dy; const u16 *map; u32 D, dD; const u16 *lut; u32 *yb, *yend; u32 fbcol; const s32 *rows; const u32 *detail; } LerpArgs;
 void slice_raw(const SliceArgs *a);
 void slice_lerp(const LerpArgs *a);
 void sky_cols(const u32 *yb, u32 n, u32 fbcol, const u16 *sky);
 void snap_cols(const u32 *yb, u32 n, u8 *out);
 void spr_run(u32 dst, const u16 *tex, u32 v, u32 dv, u32 n, u32 haze);
 void spr_run_flip(u32 dst, const u16 *tex, u32 v, u32 dv, u32 n, u32 haze);
+void spr_near(u32 dst, const u16 *tex, u32 v, u32 dv, u32 n);        /* no haze: straight copy */
+void spr_near_flip(u32 dst, const u16 *tex, u32 v, u32 dv, u32 n);
 #endif

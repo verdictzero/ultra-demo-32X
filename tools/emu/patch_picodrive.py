@@ -60,7 +60,9 @@ static inline void ud_write(SH2 *sh2, u32 a, u32 d, int size) {
   if (r == 4) ud_stat[sh2->is_slave][2]++;
   ud_bus(sh2, c, r == 6 ? (size == 4 ? 4 : 2) : r == 4 ? (size == 4 ? 6 : 3) : 3, 0);
 }
-#define UD_TICK(sh2) do { if (ud_on == 1) { udc_t *c_ = &udc[(sh2)->is_slave]; c_->now++; ud_tick(c_); } } while (0)
+unsigned ud_prof[2][0x20000]; static u32 ud_last[2];   /* cycles by SDRAM code address */
+#define UD_TICK(sh2) do { if (ud_on == 1) { int s_ = (sh2)->is_slave; udc_t *c_ = &udc[s_]; c_->now++; ud_tick(c_); \
+  if (((sh2)->ppc >> 24) == 6) ud_prof[s_][((sh2)->ppc & 0x3ffff) >> 1] += c_->now - ud_last[s_]; ud_last[s_] = c_->now; } } while (0)
 const unsigned char *ud_sdram(void) { extern struct Pico32xMem *Pico32xMem; return Pico32xMem ? (unsigned char *)Pico32xMem->sdram : 0; }
 '''
 if 'UD_COST' not in s:

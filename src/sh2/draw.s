@@ -95,11 +95,12 @@ raw_vis:
         add     r9,r0
         mov.l   @(4,r15),r9
         add     r9,r0                   ! one row below the run
-        ! unrolled by two
+        ! unrolled by two; every other row swaps the pair, so steps dither
+        swap.b  r1,r9
         shlr    r14
         bf      2f
         sub     r3,r0
-        mov.w   r1,@r0
+        mov.w   r9,@r0
 2:      tst     r14,r14
         bt      4f
 3:      sub     r3,r0
@@ -107,7 +108,7 @@ raw_vis:
         sub     r3,r0
         dt      r14
         bf/s    3b
-        mov.w   r1,@r0
+        mov.w   r9,@r0
 4:      mov.l   raw_my,r9
         bra     raw_next
         mov.l   @r15+,r3
@@ -205,28 +206,31 @@ lerp_vis:                               ! r0 = old top, r9 = new top
         cmp/pl  r0
         bf/s    lerp_next
         mov     r0,r14                  ! rows to draw
-        mov.l   lerp_my,r1              ! map cell -> hazed colour pair
-        mov     r5,r0
-        and     r1,r0
-        mov.l   lerp_mx,r1
-        and     r4,r1
-        or      r1,r0
-        shlr16  r0
-        mov.w   @(r0,r8),r0
-        and     #63,r0
-        add     r0,r0
-        mov.w   @(r0,r13),r1
         mov     r3,r0                   ! detail texel, D = y:16 | x:16
         shlr8   r0
-        and     #0x7E,r0
+        and     #0xFC,r0
         mov     r0,r12
         mov.l   lerp_dm,r0
         and     r3,r0
         shlr16  r0
         or      r12,r0
         mov.l   @(8,r15),r12
-        mov.w   @(r0,r12),r0
-        add     r0,r1                   ! -1/0/+1 ramp step on each pixel
+        mov.l   @(r0,r12),r12           ! hi: which neighbouring cell, lo: ramp step
+        mov.l   lerp_my,r1              ! map cell -> hazed colour pair
+        mov     r5,r0
+        and     r1,r0
+        mov.l   lerp_mx,r1
+        and     r4,r1
+        or      r1,r0
+        add     r12,r0                  ! jittered cell: soft edges between materials
+        shlr16  r0
+        mov.w   lerp_7ffe,r1
+        and     r1,r0
+        mov.w   @(r0,r8),r0
+        and     #63,r0
+        add     r0,r0
+        mov.w   @(r0,r13),r1
+        add     r12,r1                  ! -1/0/+1 ramp step on each pixel
         mov     r11,r0
         shlr    r0
         sts     macl,r12
@@ -234,14 +238,16 @@ lerp_vis:                               ! r0 = old top, r9 = new top
         mov.l   @(4,r15),r12
         add     r12,r0
 2:      sub     r2,r0
+        mov.w   r1,@r0
         dt      r14
         bf/s    2b
-        mov.w   r1,@r0
+        swap.b  r1,r1
         bra     lerp_next
         mov.l   @(20,r15),r12           ! segment end
 lerp_320: .word 320
+lerp_7ffe: .word 0x7FFE
         .align  2
-lerp_dm: .long  0x1F800000
+lerp_dm: .long  0x3F000000
 lerp_my: .long  0x7F000000
 lerp_mx: .long  0x00FE0000
 
@@ -343,3 +349,47 @@ _spr_run_flip:
         mov.l   @r15+,r8
 spr_320: .word  320
         .align  2
+
+! Un-hazed runs, two rows per turn.  Zero words may be written: the overwrite image
+! ignores them, which is cheaper than testing.
+        .macro  near name, op
+        .align  4
+        .global \name
+\name:  mov.l   @(0,r15),r3
+        mov.w   n320\@,r2
+        shlr    r3
+        bf      1f
+        mov     r6,r0                   ! odd row
+        shlr16  r0
+        add     r0,r0
+        mov.w   @(r0,r5),r1
+        add     r7,r6
+        \op
+        mov.w   r1,@r4
+        add     r2,r4
+1:      tst     r3,r3
+        bt      3f
+2:      mov     r6,r0
+        shlr16  r0
+        add     r0,r0
+        mov.w   @(r0,r5),r1
+        add     r7,r6
+        \op
+        mov.w   r1,@r4
+        add     r2,r4
+        mov     r6,r0
+        shlr16  r0
+        add     r0,r0
+        mov.w   @(r0,r5),r1
+        add     r7,r6
+        \op
+        dt      r3
+        mov.w   r1,@r4
+        bf/s    2b
+        add     r2,r4
+3:      rts
+        nop
+n320\@: .word 320
+        .endm
+        near    _spr_near, " "
+        near    _spr_near_flip, "swap.b r1,r1"
