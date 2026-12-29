@@ -159,7 +159,7 @@ static const u8 season_v[4] = { 128, 170, 215, 60 }; static const char *const se
 static const char *const mode_n[4] = { "WALK ", "TOUR ", "FLY  ", "GLIDE" };
 static void clear(u16 r) { u16 i; for (i = 0; i < 64; i++) hud[r][i] = 0x8000 | T_FONT; }
 static void hud_draw(void) {
-  static u16 drawn = 99; u16 tm = ((u32)sim.time * 1440) >> 16, tip = mode == 1 && page == 1 && !bench && (vcount & 511) < 256, st = menu ? 10 : vcount < 420 ? 11 : page * 2 + tip;
+  static u16 drawn = 99; u16 tm = ((u32)sim.time * 1440) >> 16, tip = mode == 1 && page == 1 && !bench && (vcount & 511) < 256, st = menu ? 10 : bench && view.bench[0] > 100 ? 12 : vcount < 420 ? 11 : page * 2 + tip;
   if (st != drawn) { clear(0); clear(1); clear(2); drawn = st; }
   if (menu) {
     static const u8 pos[6][2] = { {0, 1}, {0, 21}, {1, 1}, {1, 21}, {2, 1}, {2, 21} }; int i;
@@ -174,8 +174,15 @@ static void hud_draw(void) {
     text(0, 13, "ULTRA DEMO 32X"); text(1, 3, cd ? "2XSH-2  2X68000  Z80  ASIC  VDPS" : "2XSH-2   68000   Z80   VDP  32XVDP");
     text(2, 3, cd ? "SEGA CD FOUND - TOWER OF POWER ON" : "NO SEGA CD - RUNNING ON 32X ALONE"); return;
   }
+  if (st == 12) {
+    text(0, 1, "BENCHMARK"); num(0, 12, view.bench[1] / 10, 2, ' '); text(0, 14, "."); num(0, 15, view.bench[1] % 10, 1, '0'); text(0, 17, "FPS AVG");
+    num(0, 26, view.bench[2] / 10, 2, ' '); text(0, 28, "."); num(0, 29, view.bench[2] % 10, 1, '0'); text(0, 31, "WORST");
+    num(1, 1, view.bench[3], 4, ' '); text(1, 6, "K RAYS/S"); num(1, 17, view.bench[4], 4, ' '); text(1, 22, "K PIXELS/S");
+    num(2, 1, view.bench[5], 4, ' '); text(2, 6, "BILLBOARDS/S"); text(2, 22, "START: MENU"); return;
+  }
   if (!page) return;
-  num(0, 1, tm / 60, 2, '0'); text(0, 3, ":"); num(0, 4, tm % 60, 2, '0'); text(0, 7, sim.weather < W_COUNT ? wname[sim.weather] : "");
+  if (bench) { text(0, 1, "BENCH"); num(0, 8, view.bench[0], 2, ' '); text(0, 10, "%"); } else
+  num(0, 1, tm / 60, 2, '0'); if (!bench) { text(0, 3, ":"); num(0, 4, tm % 60, 2, '0'); text(0, 7, sim.weather < W_COUNT ? wname[sim.weather] : ""); }
   { static const char ring[33] = "N...ne..E...se..S...sw..W...nw.."; char b[14]; u16 a = view.yaw + 1024, i, h = a >> 11;
     for (i = 0; i < 13; i++) { char k = ring[(h + i - 6) & 31]; b[i] = k >= 'a' ? k - 32 : k; } b[13] = 0; text(0, 17, b); }
   num(0, 32, view.fps10 / 10, 2, ' '); text(0, 34, "."); num(0, 35, view.fps10 % 10, 1, '0'); text(0, 36, "FPS");
@@ -188,7 +195,7 @@ static void hud_draw(void) {
 }
 static void input(void) {
   static u16 rep; u16 d = 0;
-  if (padnew & PAD_START) { menu ^= 1; padnew &= ~PAD_START; if (!menu) page = 1; }
+  if (padnew & PAD_START) { if (bench && view.bench[0] > 100) bench = 0; menu ^= 1; padnew &= ~PAD_START; if (!menu) page = 1; }
   if (padnew & PAD_MODE) page = (page + 1) % 3;
   if (menu) {
     if (padnew & PAD_UP) sel = (sel + 4) % 6; if (padnew & PAD_DOWN) sel = (sel + 2) % 6;

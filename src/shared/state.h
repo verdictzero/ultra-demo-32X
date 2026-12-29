@@ -42,6 +42,7 @@ typedef struct {
   u16 sprites;
   u16 frame;
   u16 info;              /* mode << 8 | ground material */
+  u16 bench[6];          /* progress % (101: finished), average and worst fps x 10, K rays/s, K pixels/s, billboards/s */
 } ViewState;
 #define VIEW_WORDS (sizeof(ViewState) / 2)
 

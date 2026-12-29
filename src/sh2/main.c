@@ -38,6 +38,24 @@ static void vdp_init(void) {
     VDP_FBCTL = fs ^ 1; while ((VDP_FBCTL & 1) == fs) ;
   }
 }
+/* fixed course: BENCH_FRAMES pictures along the trail, then totals per second */
+#define BENCH_FRAMES 900
+static void bench_frame(u16 v, u32 samples, u32 pixels, u16 sprites) {
+  static u16 n, t0, tw, nw, worst; static u32 rays, pix, spr;
+  if (!(host.opts & OPT_BENCH)) { n = 0; view.bench[0] = 0; return; }
+  if (n > BENCH_FRAMES) return;
+  if (!n) { t0 = tw = v; nw = 0; worst = 999; rays = pix = spr = 0; }
+  else {
+    rays += samples; pix += pixels; spr += sprites; nw++;
+    if ((u16)(v - tw) >= 60) { u16 f = (u32)nw * 600 / (u16)(v - tw); if (f < worst) worst = f; nw = 0; tw = v; }
+  }
+  if (n == BENCH_FRAMES) {
+    u32 vb = (u16)(v - t0); 
+    view.bench[1] = (u32)n * 600 / vb; view.bench[2] = worst; view.bench[3] = rays / 100 * 6 / vb;
+    view.bench[4] = pix / 100 * 6 / vb; view.bench[5] = spr * 60 / vb; view.bench[0] = 101;
+  } else view.bench[0] = (u32)n * 100 / BENCH_FRAMES;
+  n++;
+}
 static void wait_flip(u16 fs) { while ((VDP_FBCTL & 1) != fs) ; }
 
 void master_main(void) {
@@ -55,7 +73,7 @@ void master_main(void) {
     s = irq_off();
     { u16 *a = (u16 *)&host; volatile u16 *b = (volatile u16 *)&host_ready; for (i = 0; i < (int)HOST_WORDS; i++) a[i] = b[i]; }
     sr_set(s);
-    if (host.opts & OPT_BENCH) ticks = 3;                    /* identical camera path at any speed */
+    if (host.opts & OPT_BENCH) ticks = 5;                    /* identical camera path at any speed */
     player_update(ticks);
     f->fb = FB + 0x200; f->fbo = FB_OVER + 0x200; f->vbl = v; f->split = split;
     world_stream(f->camx, f->camy, f->fx, f->fy);
@@ -83,7 +101,7 @@ void master_main(void) {
     frames++; if ((u16)(v - sec) >= 60) { view.fps10 = (u32)frames * 600 / (u16)(v - sec); frames = 0; sec = v; }
     { u32 sm = U(perf[0].samples) + U(perf[1].samples), px = U(perf[0].pixels) + U(perf[1].pixels) + 320 * VIEW_H;
       volatile u32 *t = (volatile u32 *)0x2603FC00;
-      view.ksamp = sm / 100; view.kpix = px / 100; view.frame = seq;
+      view.ksamp = sm / 100; view.kpix = px / 100; view.frame = seq; bench_frame(v, sm, px, view.sprites);
       t[2] = v; t[3] = ticks; t[4] = busy; t[5] = U(slave_busy); t[6] = U(perf[0].terrain); t[7] = U(perf[1].terrain); t[8] = U(perf[0].sprites); t[9] = U(perf[1].sprites);
       t[10] = sm; t[11] = px; t[12] = view.sprites; t[13] = split; t[14] = (u32)view.px << 16 | view.py; t[15] = (u32)view.yaw << 16 | view.info;
       t[0] = 0x54454C45; t[1] = seq; }
