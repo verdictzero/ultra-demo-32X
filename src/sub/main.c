@@ -155,7 +155,7 @@ int main(void) {
       sh->part = part; sh->image = img ^ 1; sh->yaw = done_yaw; sh->horizon = done_hor;
       if (++part == CLOUD_PARTS) { part = 0; done_yaw = yaw; done_hor = horizon; img ^= 1; }
     }
-    load += ((s16)((u32)t1 * 100 / 543) - (s16)load) >> 2; sh->prof[0] = t1; sh->prof[1] = ((G16(0x0C) & 0xfff) - t0) & 0xfff;
+    load += ((s16)((u32)t1 * 100 / 543) - (s16)load) >> 2;
     G8(0x03) = 1;                                                 /* give Word RAM back for the next blank */
   }
 }

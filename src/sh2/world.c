@@ -93,9 +93,9 @@ void player_update(int ticks) {
       if (look) {
         if (pad & PAD_UP && hor < 136) hor++; if (pad & PAD_DOWN && hor > 40) hor--;
         if (pad & PAD_LEFT) side = -190; if (pad & PAD_RIGHT) side = 190;
-      } else { if (pad & PAD_UP) fwd = pad & PAD_A ? 560 : 230; if (pad & PAD_DOWN) fwd = -170; }
+      } else { if (pad & PAD_UP) fwd = fly ? 330 : pad & PAD_A ? 560 : 230; if (pad & PAD_DOWN) fwd = -170; }
       if (pad & PAD_X) side = -190; if (pad & PAD_Z) side = 190;
-      if (fly) { fwd *= 4; side *= 3; if (pad & PAD_B) vz += 60; else if (pad & PAD_Y) vz -= 60; }
+      if (fly) { fwd *= 4; side *= 3; if (pad & PAD_B) vz += 60; else if (pad & (PAD_A | PAD_Y)) vz -= 60; }
       else if (pad & PAD_B && onground) { vz = 270; onground = 0; }
     }
     turn += (want - turn) >> 2; yaw += turn;
@@ -128,11 +128,20 @@ void player_update(int ticks) {
       bob = sp > 200 && onground ? (SIN((stride * 5) >> 1) >> 9) + 32 : bob - (bob >> 3);
     }
   }
-  /* solid trunks: push out of the nearest one */
+  /* solid trunks: push out of any within 0.7 m, across sector borders too */
   if (!fly) {
-    int sx = px >> 20, sy = py >> 20; u32 a = OBJIDX[sy * 64 + sx], b = OBJIDX[sy * 64 + sx + 1]; s32 ux = (px >> 10) & 1023, uy = (py >> 10) & 1023;
-    for (; a < b; a++) { const u8 *o = OBJECTS + a * 4; s32 dx = ux - o[0] * 4, dy = uy - o[1] * 4;
-      if ((OBJ_SOLID >> o[2]) & 1 && iabs(dx) < 45 && iabs(dy) < 45) { if (iabs(dx) > iabs(dy)) px += (dx > 0 ? 45 - dx : -45 - dx) << 8; else py += (dy > 0 ? 45 - dy : -45 - dy) << 8; } }
+    int x0 = (px - 0xC000) >> 20, x1 = (px + 0xC000) >> 20, y0 = (py - 0xC000) >> 20, y1 = (py + 0xC000) >> 20, i, j;
+    for (j = y0; j <= y1; j++) for (i = x0; i <= x1; i++) {
+      u32 k = (j & 63) * 64 + (i & 63), a = OBJIDX[k], b = OBJIDX[k + 1];
+      for (; a < b; a++) {
+        const u8 *o = OBJECTS + a * 4; s32 dx, dy;
+        if (!((OBJ_SOLID >> o[2]) & 1)) continue;
+        dx = (px >> 10) - (i * 1024 + o[0] * 4); dy = (py >> 10) - (j * 1024 + o[1] * 4);
+        if (iabs(dx) >= 45 || iabs(dy) >= 45) continue;
+        if (iabs(dx) > iabs(dy)) px += ((dx > 0 ? 45 : -45) - dx) << 10; else py += ((dy > 0 ? 45 : -45) - dy) << 10;
+      }
+    }
+    px &= 0x3ffffff; py &= 0x3ffffff;
   }
   ground(px, py, &mat);
   { Frame *f = &frame; s32 eye = pz + (fly ? 1200 : EYE + bob - ((mat & 32) ? 500 : 0));

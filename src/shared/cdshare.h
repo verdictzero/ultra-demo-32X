@@ -22,6 +22,5 @@ typedef struct {
   /* main -> sub */
   SimInput in;
   u16 opts;
-  u16 prof[4];
 } CdShare;
 #endif

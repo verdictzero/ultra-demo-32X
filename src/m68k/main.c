@@ -25,8 +25,8 @@ extern const short mtn_map[];
 static volatile u16 vcount, vdone; static u16 cd, pad, padnew;
 static u16 hud[3][64], satbuf[16 * 4], cram[64], hs[2], vs[2];
 static HostState host; static ViewState view; static SimInput in; static Sim localsim; static SimState sim; static SkyKey sky;
-static u16 img_yaw, img_image; static s16 img_hor = 96; static u16 subload, load68, thunder_seen;
-static u16 clouds_ok, lastsw; static volatile u16 cdswaps, cdprof[4];
+static u16 img_yaw, img_image; static s16 img_hor = 96; static u16 subload, load68;
+static u16 clouds_ok;
 
 static void vreg(u16 r, u16 v) { VCTRL = 0x8000 | r << 8 | v; }
 static void dma(u32 src, u32 dst_cmd, u16 words) {
@@ -48,9 +48,8 @@ void vint(void) {
       VCTRL32 = VRAM(dst); VDATA = V16(src);                 /* ...so patch the first by hand */
       if (part == CLOUD_PARTS - 1) { img_image = image; img_yaw = sh->yaw; img_hor = sh->horizon; clouds_ok = 1; }
     }
-    cp16((u16 *)&sim, (u16 *)&sh->sim, sizeof sim / 2); subload = sh->load; cdprof[part] = sh->prof[1]; cdprof[3] = vcount - lastsw; lastsw = vcount;
+    cp16((u16 *)&sim, (u16 *)&sh->sim, sizeof sim / 2); subload = sh->load;
     cp16((u16 *)&sh->in, (u16 *)&in, sizeof in / 2);
-    cdswaps++;
     V8(0xA12003) = 2;                                        /* back to the sub CPU */
   }
   dma((u32)satbuf & 0xffffff, VRAM(SPRITES), 64);
@@ -221,17 +220,21 @@ static u16 col9(u16 r, u16 g, u16 b) { r = r > 239 ? 239 : r; g = g > 239 ? 239 
 static u16 mixc(const u8 *a, const u8 *b, s16 k) { return col9(a[0] + (((b[0] - a[0]) * k) >> 8), a[1] + (((b[1] - a[1]) * k) >> 8), a[2] + (((b[2] - a[2]) * k) >> 8)); }
 static void sky_palette(void) {
   static const u16 hudpal[8] = { 0x000, 0x200, 0xEEE, 0x422, 0x6C4, 0x48E, 0x622, 0xEFE & 0xEEE }; static u8 star_state = 9; static u16 slot;
-  static const u8 white[3] = { 255, 255, 255 }, sunc[3] = { 255, 244, 190 }, moonc[3] = { 226, 230, 240 }; int i; u8 mid[3];
+  s16 veil = sim.fog * 7 >> 1; static const u8 white[3] = { 255, 255, 255 }, sunc[3] = { 255, 244, 190 }, moonc[3] = { 226, 230, 240 }; int i; u8 mid[3];
+  if (veil > 256) veil = 256;
   for (i = 0; i < 8; i++) cram[i] = hudpal[i];
   switch (slot++ & 3) {
   case 0: sky_eval(&sim, &sky); break;
   case 1:                                                    /* clouds: thin edges glow, thick cores darken */
-    for (i = 0; i < 3; i++) mid[i] = (sky.zen[i] + sky.hor[i]) >> 1;
+    for (i = 0; i < 3; i++) {                                 /* fog veils the clouds too */
+      mid[i] = (sky.zen[i] + sky.hor[i]) >> 1; sky.lit[i] += ((mid[i] - sky.lit[i]) * (veil >> 3)) >> 8; sky.shade[i] += ((mid[i] - sky.shade[i]) * (veil >> 3)) >> 8;
+    }
     for (i = 1; i < 16; i++) { static const u8 thin[4] = { 0, 60, 130, 200 }; cram[16 + i] = i < 4 ? mixc(mid, sky.lit, thin[i]) : mixc(sky.lit, sky.shade, (i - 4) * 23); }
     break;
   case 2:                                                    /* distant mountains sink into the haze */
     { u8 rockl[3], rockd[3], snow[3]; for (i = 0; i < 3; i++) { static const u8 rl[3] = { 116, 122, 128 }, rd[3] = { 66, 78, 92 }; rockl[i] = (rl[i] * sky.light[i]) >> 8; rockd[i] = (rd[i] * sky.light[i]) >> 8; snow[i] = (236 * sky.light[i]) >> 8; }
-      cram[32 + 1] = mixc(rockd, sky.hor, 150); cram[32 + 2] = mixc(rockl, sky.hor, 172); cram[32 + 3] = mixc(rockd, sky.hor, 176); cram[32 + 4] = mixc(rockd, sky.hor, 120 + 60); cram[32 + 5] = mixc(snow, sky.hor, 120); }
+#define FAR(k) ((k) + (((256 - (k)) * veil) >> 8))
+      cram[32 + 1] = mixc(rockd, sky.hor, FAR(150)); cram[32 + 2] = mixc(rockl, sky.hor, FAR(172)); cram[32 + 3] = mixc(rockd, sky.hor, FAR(176)); cram[32 + 4] = mixc(rockd, sky.hor, FAR(200)); cram[32 + 5] = mixc(snow, sky.hor, FAR(120)); }
     break;
   case 3:
     for (i = 0; i < 3; i++) mid[i] = (sky.zen[i] * 3 + sky.hor[i]) >> 2;
@@ -263,6 +266,7 @@ static void sky_objects(void) {
   if (cd) { hs[0] = clouds_ok ? ((s32)(s16)(img_yaw - view.yaw) * 1357) >> 16 : 330; vs[0] = (img_image ? 256 : 0) + img_hor - view.horizon; }
   else { hs[0] = -(s16)(((u32)view.yaw * 1536) >> 16) + (vcount >> 4); vs[0] = 96 - view.horizon; if (sim.cloud < 40) hs[0] = hs[0]; }
   hs[1] = -(s16)(((u32)view.yaw * 1536) >> 16); vs[1] = 178 - view.horizon;
+  if (sim.fog >= 74) vs[1] = -32;                             /* faded into the haze completely: park them under the terrain (rows 33-59 hold other tables) */
 }
 
 int main(void) {
@@ -293,6 +297,5 @@ int main(void) {
     sh2_exchange();
     sky_palette(); sky_objects(); hud_draw();
     if ((vcount & 15) == 0) z80_music(sim.time > 0x3A00 && sim.time < 0xCE00 ? 1 : 2, sim.rain >> 5);
-    (void)thunder_seen;
   }
 }

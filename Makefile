@@ -6,6 +6,7 @@ M68CC  ?= m68k-linux-gnu-gcc
 M68AS  ?= m68k-linux-gnu-as
 M68LD  ?= m68k-linux-gnu-ld
 B      := build
+$(shell mkdir -p $(B))
 SHFLAGS := -m2 -mb -O2 -ffreestanding -fomit-frame-pointer -fno-common -Wall -Wno-misleading-indentation -Wno-parentheses -I$(B) -Isrc
 MFLAGS := -m68000 -O2 -ffreestanding -fomit-frame-pointer -fno-common -fno-pic -fno-builtin -fno-stack-protector -Wall -Wno-misleading-indentation -Wno-parentheses -Wno-array-bounds -I$(B) -Isrc
 PY     := python3
