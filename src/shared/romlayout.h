@@ -13,4 +13,5 @@
 #define ROMOFF_DETAIL  0x378000
 #define ROMOFF_PATH    0x37C000
 #define ROMOFF_PWM     0x37E000
+#define ROMOFF_WORLD3  0x398000
 #endif

@@ -60,7 +60,7 @@ void master_main(void) {
     f->fb = FB + 0x200; f->fbo = FB_OVER + 0x200; f->vbl = v; f->split = split;
     world_stream(f->camx, f->camy, f->fx, f->fy);
     f->rain = host.sim.rain; f->snow = host.sim.snow; f->wind = host.sim.wind;
-    f->fogk = 230 + host.sim.fog * 3 + ((u32)host.sim.fog * host.sim.fog >> 5);
+    f->fogk = 124 + host.sim.fog * 4 + ((u32)host.sim.fog * host.sim.fog >> 5);
     f->nslices = slices_until(f->fogk);
     palette_sky();
     U(job_fs) = fs; U(job) = ++seq; tjob = now();                                          /* slave: go */

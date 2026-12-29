@@ -4,7 +4,7 @@
 #include "../shared/world.h"
 #include "audio_gen.h"
 typedef long long s64;
-u16 map0[128 * 128] __attribute__((aligned(16))), map1[128 * 128] __attribute__((aligned(16))), map2[128 * 128] __attribute__((aligned(16)));
+u16 map0[128 * 128] __attribute__((aligned(16))), map1[128 * 128] __attribute__((aligned(16))), map2[128 * 128] __attribute__((aligned(16))), map3[128 * 128] __attribute__((aligned(16)));
 u32 detail[64 * 64] __attribute__((aligned(16)));
 u8 spr_ram[SPR_RAM_SIZE] __attribute__((aligned(16)));
 Spr spr[MAX_SPR]; s16 bucket[NBUCKET];
@@ -46,6 +46,7 @@ void world_init(void) {
   int i; const u32 *s = (const u32 *)ROM(ROMOFF_SPR_RAM); u32 *d = (u32 *)spr_ram; const u32 *q = (const u32 *)ROM(ROMOFF_DETAIL);
   for (i = 0; i < (int)(sizeof spr_ram + 3) / 4; i++) d[i] = s[i];
   for (i = 0; i < 64 * 64; i++) detail[i] = q[i];
+  q = (const u32 *)ROM(ROMOFF_WORLD3); d = (u32 *)map3; for (i = 0; i < 64 * 128; i++) d[i] = q[i];      /* the whole world at 8 m */
   for (i = 0; i < 3; i++) lv[i].ox = lv[i].oy = 100000;
 }
 
@@ -151,8 +152,8 @@ static void add_sprite(int id, s32 z64, s32 x64, s32 H, int size, int flip) {
   if (nspr >= MAX_SPR) return;
   S = divs(FOCAL * 4096, z64);                                     /* px per 1/1024 m, 16.16 */
   h = (d->h * size) >> 7;
-  k = z64 < 16 * 64 ? 0 : z64 < 34 * 64 ? 1 : z64 < 72 * 64 ? 2 : 3;
-  if (d->h < 2500) k = z64 < 6 * 64 ? 0 : z64 < 13 * 64 ? 1 : z64 < 27 * 64 ? 2 : 3;
+  k = z64 < 12 * 64 ? 0 : z64 < 26 * 64 ? 1 : z64 < 58 * 64 ? 2 : 3;
+  if (d->h < 2500) k = z64 < 4 * 64 ? 0 : z64 < 9 * 64 ? 1 : z64 < 20 * 64 ? 2 : 3;
   m = &d->mip[k];
   ppt = divs(h * S, m->h); if (ppt < 256) return;
   s = &spr[nspr];
@@ -198,7 +199,7 @@ void sprites_build(void) {
       m = map0[(wy & 127) << 7 | (wx & 127)] & 63;
       if (m < 1 || m > 10) continue; hay = m >= 7;
       h = (wx & 1023) * 0x9E3779B1u ^ (wy & 1023) * 0x85EBCA77u; h ^= h >> 16;
-      if ((h & 255) > (hay ? 190u : 105u) || (snowy > 100 && (h & 256))) continue;
+      if ((h & 255) > (hay ? 160u : 100u) || (snowy > 100 && (h & 256))) continue;
       dx = ox + (i << 6) + ((h >> 8) & 63) - 32; dy = oy + (j << 6) + ((h >> 14) & 63) - 32; z = SH14(dx * fx + dy * fy); x = SH14(dx * rx + dy * ry);
       if (z < 80 || iabs(x) > z - (z >> 2) + 50) continue;
       fr = SIN(swayt + (wx + wy) * 5000); fr = fr > 6000 ? 2 : fr < -6000 ? 0 : 1;

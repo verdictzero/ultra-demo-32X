@@ -5,11 +5,11 @@
 typedef long long s64;
 u32 ybuf[COLS] __attribute__((aligned(16)));
 u8 snap[N_SNAP][COLS] __attribute__((aligned(16)));
-u16 slice_z[MAX_SLICES], slice_S[MAX_SLICES];
+u32 slice_z[MAX_SLICES]; u16 slice_S[MAX_SLICES];
 s8 slice_snap[MAX_SLICES];
 u8 snap_of_z[256];
 u16 hazelut[13][64];
-static u16 n_lerp, n_l0, n_l1, n_all;
+static u16 n_wide, n_lerp, n_l0, n_l1, n_l2, n_all;
 volatile Perf perf[2];
 
 void render_init(void) {
@@ -17,14 +17,18 @@ void render_init(void) {
   u32 z = 256; int n = 0, k = 0, i, l;
 #define ADD(step) (slice_z[n++] = z, z += (step))
   while (z < 4 * 256) ADD(z / 16 + 1);
+  while (z < 5 * 256) ADD(z * z / (170 * 256));
+  n_wide = n;                              /* closer than this one sample covers 4 pixels */
   while (z < 12 * 256) ADD(z * z / (170 * 256));
-  while (z < 28 * 256) ADD(216);
+  while (z < 28 * 256) ADD(z / 14);
   n_lerp = n;
-  while (z < 63 * 256) ADD(310);
+  while (z < 56 * 256) ADD(350);
   n_l0 = n;
-  while (z < 127 * 256) ADD(640);
+  while (z < 120 * 256) ADD(720);
   n_l1 = n;
-  while (z < 253 * 256) ADD(1400);
+  while (z < 253 * 256) ADD(1600);
+  n_l2 = n;
+  while (z < 470 * 256) ADD(3600);
   n_all = n;
   for (i = 0; i < n; i++) {
     slice_S[i] = divs(FOCAL * 64 * 256, slice_z[i]);
@@ -68,24 +72,27 @@ void render_terrain(int cpu) {
   p.map = map0; p.rows = rows; p.detail = detail;
   for (i = 0; i < f->nslices; i++) {
     s32 z = slice_z[i], S = slice_S[i], K = hor + f->eye * S;
-    s32 x = f->camx + ((z * lx) >> 6), y = f->camy + ((z * ly) >> 6);
-    s32 dx = (z * rsx) >> 14, dy = (z * rsy) >> 14;
+    s32 zq = z >> 2, x, y, dx, dy;
+    if (i < n_lerp) { x = f->camx + ((z * lx) >> 6); y = f->camy + ((z * ly) >> 6); dx = (z * rsx) >> 14; dy = (z * rsy) >> 14; }
+    else { x = f->camx + ((zq * lx) >> 4); y = f->camy + ((zq * ly) >> 4); dx = (zq * rsx) >> 12; dy = (zq * rsy) >> 12; }
     l = (s32)((z * f->fogk) >> 20) - 1; if (l < 0) l = 0; if (l > 12) l = 12;
     if (i < n_lerp) {
-      s32 px = x, py = y; int s;
-      for (s = 0; s <= seg; s++) { rows[s] = K - bilin(px, py) * S; px += dx << 3; py += dy << 3; }
+      RowArgs r = { x, y, dx << 3, dy << 3, map0, K, S, rows, rows + seg + 1 };
+      if (height_row(&r) >= VIEW_H << 16) goto done;            /* all below the screen */
       p.x17 = x << 1; p.dx = dx << 1; p.y24 = y << 8; p.dy = dy << 8;
       p.D = ((u32)(y << 12) & 0xffff0000) + ((x >> 2) & 0xffff);   /* 1/16 m texels */
       p.dD = ((u32)(dy << 12) & 0xffff0000) + (dx >> 2);
       p.lut = hazelut[l];
-      slice_lerp(&p);
+      if (i < n_wide) slice_wide(&p); else slice_lerp(&p);
     } else {
       if (i < n_l0) { a.map = map0; a.x17 = x << 1; a.dx = dx << 1; a.y24 = y << 8; a.dy = dy << 8; }
       else if (i < n_l1) { a.map = map1; a.x17 = x; a.dx = dx; a.y24 = y << 7; a.dy = dy << 7; }
-      else { a.map = map2; a.x17 = x >> 1; a.dx = dx >> 1; a.y24 = y << 6; a.dy = dy << 6; }
+      else if (i < n_l2) { a.map = map2; a.x17 = x >> 1; a.dx = dx >> 1; a.y24 = y << 6; a.dy = dy << 6; }
+      else { a.map = map3; a.x17 = x >> 2; a.dx = dx >> 2; a.y24 = y << 5; a.dy = dy << 5; }
       a.K = K; a.S = S; a.lut = hazelut[l];
       slice_raw(&a);
     }
+  done:
     if (slice_snap[i] >= 0) snap_cols(yb, n, snap[slice_snap[i]] + c0);
   }
   /* haze ended the view early: later snapshots equal the last one */
@@ -95,32 +102,20 @@ void render_terrain(int cpu) {
   UNCACHED(perf)[cpu].terrain = now() - t0;
 }
 void render_sprites(int cpu) {
-  const Frame *f = &frame; u16 t0 = now();
-  int c0 = cpu ? f->split : 0, c1 = cpu ? COLS : f->split, b, i;
-  u32 px = 0; const u32 fbo = f->fbo;
+  static u32 (*const fn[4])(const SprArgs *) = { spr_cols, spr_cols_flip, spr_cols_near, spr_cols_near_flip };
+  static u8 open[COLS];                      /* clip line for things in front of every slice */
+  const Frame *f = &frame; u16 t0 = now(); u32 px = 0; SprArgs a;
+  const int c0 = cpu ? f->split : 0, c1 = cpu ? COLS : f->split; int b, i;
+  for (i = c0; i < c1; i++) open[i] = VIEW_H;
   for (b = NBUCKET - 1; b >= 0; b--) for (i = bucket[b]; i >= 0; i = spr[i].next) {
-    const Spr *s = &spr[i]; const SprMip *m = s->mip; s32 ppt = s->ppt, tpp = s->tpp;
-    int c = (s->xc + 0xffff) >> 16, ce = (s->xc + m->cols * ppt + 0xffff) >> 16; s32 u;
-    const u8 *clip = snap[s->snap]; const int h = m->h, flip = s->flip;
+    const Spr *s = &spr[i]; const SprMip *m = s->mip; s32 xc = s->xc;
+    int c = (xc + 0xffff) >> 16, ce = (xc + m->cols * (s32)s->ppt + 0xffff) >> 16;
     if (c < c0) c = c0; if (ce > c1) ce = c1;
     if (c >= ce) continue;
-    u = fmul16((c << 16) - s->xc, tpp);
-    for (; c < ce; c++, u += tpp) {
-      int tc = u >> 16, y0, y1, lim; const u8 *sp; s32 v;
-      if (tc >= m->cols) break;
-      if (flip) tc = m->cols - 1 - tc;
-      sp = m->span + tc * 2;
-      if (!sp[1]) continue;
-      lim = s->snap == 255 ? VIEW_H : clip[c];
-      y0 = (s->top + sp[0] * ppt + 0xffff) >> 16; y1 = (s->top + sp[1] * ppt + 0xffff) >> 16;
-      if (y0 < 0) y0 = 0; if (y1 > lim) y1 = lim;
-      if (y1 <= y0) continue;
-      v = fmul16((y0 << 16) - s->top, tpp);
-      if (!s->haze) (flip ? spr_near_flip : spr_near)(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0);
-      else if (flip) spr_run_flip(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0, s->haze);
-      else spr_run(fbo + y0 * 320 + c * 2, m->tex + tc * h, v, tpp, y1 - y0, s->haze);
-      px += y1 - y0;
-    }
+    a.dst = f->fbo + c * 2; a.end = f->fbo + ce * 2; a.tpp = s->tpp; a.ppt = s->ppt; a.u = fmul16((c << 16) - xc, s->tpp);
+    a.top = s->top + 0xffff; a.span = m->span; a.clip = (s->snap == 255 ? open : snap[s->snap]) + c;
+    a.tex = m->tex; a.h2 = m->h * 2; a.last = m->cols - 1; a.haze = s->haze;
+    px += fn[(s->haze ? 0 : 2) | (s->flip ? 1 : 0)](&a);
   }
   UNCACHED(perf)[cpu].pixels = px * 2;
   UNCACHED(perf)[cpu].sprites = now() - t0;

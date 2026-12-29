@@ -6,6 +6,7 @@ Outputs (build/):
   world1.bin   512x512  cells, 2 m
   world2.bin   256x256  cells, 4 m    (forest canopy baked into the height)
   objidx.bin  64x64+1 longs, start index of every 16 m sector
+  world3.bin   128x128  cells, 8 m    (the whole world, kept in SDRAM)
   objects.bin 4 bytes per object: x, y (1/16 m inside the sector), type, size
   path.bin    closed trail used by the autopilot, 256 points of x, y in 1/64 m
   world.png   preview
@@ -228,6 +229,9 @@ isf = can2 > 0.30
 c2 = np.where(isf, fc, c2)
 h2 = h2 + np.where(isf, can2 * (8.0 + 1.6 * n2), 0)
 pack(h2, c2).tofile(f"{OUT}/world2.bin")
+h3 = h2.reshape(128, 2, 128, 2).swapaxes(1, 2).reshape(128, 128, 4); w = h3.argmax(2)      # keep ridges and tree tops
+c3 = np.take_along_axis(c2.reshape(128, 2, 128, 2).swapaxes(1, 2).reshape(128, 128, 4), w[..., None], 2)[..., 0]
+pack(.5 * h3.max(2) + .5 * h3.mean(2), c3).tofile(f"{OUT}/world3.bin")
 np.array(np.round(path * 64) % 65536, dtype=">u2").tofile(f"{OUT}/path.bin")
 
 # ---- preview ---------------------------------------------------------------------------

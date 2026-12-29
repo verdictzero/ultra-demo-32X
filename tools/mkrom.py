@@ -29,7 +29,7 @@ txt(0x3C0, "ULTRA DEMO 32X", 16)
 p32(0x3D0, 0, off["SH2"], 0, n, sym["_m_start"], sym["_s_start"], sym["_m_vbr"], sym["_s_vbr"])
 rom[0x3F0:0x800] = bytes.fromhex(BOOT)
 put("M68K", "m68k.bin")
-for k, f in (("WORLD0", "world0.bin"), ("WORLD1", "world1.bin"), ("WORLD2", "world2.bin"), ("OBJIDX", "objidx.bin"), ("OBJECTS", "objects.bin"),
+for k, f in (("WORLD0", "world0.bin"), ("WORLD1", "world1.bin"), ("WORLD2", "world2.bin"), ("WORLD3", "world3.bin"), ("OBJIDX", "objidx.bin"), ("OBJECTS", "objects.bin"),
              ("SPR_ROM", "spr_rom.bin"), ("SPR_RAM", "spr_ram.bin"), ("DETAIL", "detail.bin"), ("PATH", "path.bin"), ("PWM", "pwm_snd.bin")): put(k, f)
 used.sort()
 for (a, b, x), (c, d, y) in zip(used, used[1:]): assert b <= c, f"{x} overlaps {y}"
