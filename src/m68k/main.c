@@ -128,7 +128,7 @@ static void z80_init(void) {
   for (i = 0; i < 0x2000; i++) d[i] = s < a_z80_end ? *s++ : 0;
   V16(0xA11200) = 0; for (i = 0; i < 40; i++) __asm__ volatile("nop"); z80_bus(0); V16(0xA11200) = 0x100;
 }
-static void z80_music(u8 song, u8 vol, u8 wind) { z80_bus(1); V8(ZMAIL) = song; V8(ZMAIL + 1) = vol; V8(ZMAIL + 2) = wind; z80_bus(0); }
+static void z80_music(u8 song, u8 att) { z80_bus(1); V8(ZMAIL) = song; V8(ZMAIL + 1) = att; z80_bus(0); }
 
 /* ---- master SH-2 mailbox ------------------------------------------------------------ */
 static void sh2_exchange(void) {
@@ -285,7 +285,7 @@ int main(void) {
     host.sim = sim; host.vbl = vcount | 1; host.opts = (mode & 1 ? OPT_AUTO : 0) | (mode & 2 ? OPT_FLY : 0) | (cd ? OPT_CD : 0) | (bench ? OPT_BENCH : 0);
     sh2_exchange();
     sky_palette(); sky_objects(); hud_draw();
-    if ((vcount & 15) == 0) z80_music(sim.time > 0x3A00 && sim.time < 0xCE00 ? 1 : 2, 255 - (sim.rain >> 2), sim.wind);
+    if ((vcount & 15) == 0) z80_music(sim.time > 0x3A00 && sim.time < 0xCE00 ? 1 : 2, sim.rain >> 5);
     (void)thunder_seen;
   }
 }

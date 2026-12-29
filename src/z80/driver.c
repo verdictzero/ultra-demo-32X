@@ -7,7 +7,7 @@ typedef unsigned char u8; typedef unsigned int u16;
 #define YM_A1 (*(volatile u8 *)0x4002)
 #define YM_D1 (*(volatile u8 *)0x4003)
 #define PSG   (*(volatile u8 *)0x7F11)
-#define MAIL  ((volatile u8 *)0x1FF0)        /* song, volume, wind */
+#define MAIL  ((volatile u8 *)0x1FF0)        /* song, attenuation (0.75 dB steps) */
 #include "music_gen.h"
 extern volatile u8 tick;
 static const u16 fnum[12] = { 644, 682, 723, 766, 811, 859, 910, 964, 1021, 1081, 1146, 1214 };
@@ -42,7 +42,7 @@ static void note(u8 c, u8 n) {
     ym(0, 0x28, 0xF0 | (c >= 3 ? c + 1 : c));
   } else {
     f = psgdiv[n]; while (o > 3) { f >>= 1; o--; }
-    c -= 6; PSG = 0x80 | (c << 5) | (u8)(f & 15); PSG = (u8)(f >> 4) & 63; psgvol[c] = 7;
+    c -= 6; PSG = 0x80 | (c << 5) | (u8)(f & 15); PSG = (u8)(f >> 4) & 63; psgvol[c] = 5;
   }
 }
 static void start(u8 s) {
@@ -76,7 +76,7 @@ void main(void) {
     if (want != song) {                                       /* fade out, then switch */
       if (song == 0 || fade >= 60) { song = want; fade = 0; if (song) start(song); }
       else if ((n & 3) == 0) { fade++; levels(n >> 2 & 7 ? (n >> 2) % 6 : 0); }
-    } else if (fade && (n & 3) == 0) { fade--; levels((n >> 2) % 6); }
+    } else if (fade != MAIL[1] && (n & 3) == 0) { if (fade > MAIL[1]) fade--; else fade++; levels((n >> 2) % 6); }
     if (song && --frames == 0) { frames = cur->tempo; step(); }
     if ((n & 7) == 0) for (c = 0; c < 2; c++) { PSG = 0x90 | (c << 5) | (psgvol[c] > 15 ? 15 : psgvol[c]); if (psgvol[c] < 15) psgvol[c]++; }
   }

@@ -6,6 +6,8 @@
  *     --out DIR           output directory (default .)
  *     --input FILE        lines of "frame buttons" (e.g. "120 up+a"); held until next line
  *     --wav FILE          record audio
+ *     --zram FILE         dump the Z80 RAM at the end
+ *     --solo fm,psg,pcm,pwm   hear only these sound chips
  *     --opt key=value     libretro core option
  *     --poke F:ADDR=VAL   at frame F, write a 16-bit word into 68000 work RAM (hex address)
  *     --peek ADDR         print a 16-bit word of 68000 work RAM at the end
@@ -86,10 +88,11 @@ static uint16_t parse(const char *s) {
   return r;
 }
 #define SYM(t, n) __typeof__(t) *p_##n = (__typeof__(t) *)dlsym(so, #n); if (!p_##n) { fprintf(stderr, "missing %s\n", #n); return 1; }
+#define ZRAM_OFS 0x20000      /* struct PicoMem: 64 KB RAM, 64 KB VRAM, then the Z80 RAM */
 int main(int c, char **v) {
   int frames = 60, every = 0; int shots[256], ns = 0; const char *inp = NULL, *trace = NULL, *wn = NULL;
   static struct { int f; uint16_t b; } in[1024]; int nin = 0, ii = 0;
-  static struct { int f; unsigned a, v; } pk[256]; int npk = 0; unsigned peek[32]; int npe = 0; const char *prof = NULL;
+  static struct { int f; unsigned a, v; } pk[256]; int npk = 0; unsigned peek[32]; int npe = 0; const char *prof = NULL; unsigned mute = 0; const char *zr = NULL;
   if (c < 3) return 1;
   for (int i = 3; i < c; i++) {
     if (!strcmp(v[i], "--frames")) frames = atoi(v[++i]);
@@ -99,6 +102,9 @@ int main(int c, char **v) {
     else if (!strcmp(v[i], "--trace")) trace = v[++i];
     else if (!strcmp(v[i], "--wav")) wn = v[++i];
     else if (!strcmp(v[i], "--poke")) { if (npk < 256 && sscanf(v[++i], "%d:%x=%i", &pk[npk].f, &pk[npk].a, (int *)&pk[npk].v) == 3) npk++; }
+    else if (!strcmp(v[i], "--solo")) { static const struct { const char *n; unsigned b; } k[] = { {"fm", 1}, {"psg", 2}, {"pcm", 1 << 10}, {"pwm", 1 << 21} };
+      mute = 1 | 2 | 1 << 10 | 1 << 21; i++; for (int j = 0; j < 4; j++) if (strstr(v[i], k[j].n)) mute &= ~k[j].b; }
+    else if (!strcmp(v[i], "--zram")) zr = v[++i];
     else if (!strcmp(v[i], "--prof")) prof = v[++i];
     else if (!strcmp(v[i], "--peek")) { if (npe < 32) peek[npe++] = strtoul(v[++i], 0, 16); }
     else if (!strcmp(v[i], "-v")) verbose = 1;
@@ -125,6 +131,7 @@ int main(int c, char **v) {
   struct retro_game_info g = { v[2], NULL, 0, NULL };
   if (!p_retro_load_game(&g)) { fprintf(stderr, "load failed\n"); return 1; }
   struct retro_system_av_info av; p_retro_get_system_av_info(&av);
+  unsigned *picoin = dlsym(so, "PicoIn");      /* first field: option bits */
   if (wn) { wav = fopen(wn, "wb"); fseek(wav, 44, SEEK_SET); }
   /* the ROM's debug telemetry ring, if the core exports 32X memory */
   const uint8_t *(*tlm)(void) = (const uint8_t *(*)(void))dlsym(so, "ud_sdram");
@@ -135,6 +142,7 @@ int main(int c, char **v) {
     for (int i = 0; i < ns; i++) want_shot |= shots[i] == frame;
     for (int i = 0; i < npk; i++) if (pk[i].f == frame) { /* 16-bit word in the 68000's work RAM */
       uint16_t *ram = (uint16_t *)p_retro_get_memory_data(2); if (ram) ram[(pk[i].a & 0xffff) / 2] = pk[i].v; }
+    if (mute && picoin) *picoin &= ~mute;
     p_retro_run();
     if (tf && tlm && tlm()) { /* telemetry block: magic, seq, 14 longs (see src/sh2/perf.h) */
       const uint16_t *m = (const uint16_t *)(tlm() + 0x3fc00); uint32_t w[16];
@@ -146,6 +154,7 @@ int main(int c, char **v) {
   for (int i = 0; i < npe; i++) printf("peek %x = %u\n", peek[i], ((uint16_t *)p_retro_get_memory_data(2))[(peek[i] & 0xffff) / 2]);
   { unsigned (*pf)[0x20000] = dlsym(so, "ud_prof"); FILE *f; /* cycles per SH-2 code address: "cpu addr cycles" */
     if (prof && pf && (f = fopen(prof, "w"))) { for (int c = 0; c < 2; c++) for (int i = 0; i < 0x20000; i++) if (pf[c][i]) fprintf(f, "%d %x %u\n", c, 0x6000000 + i * 2, pf[c][i]); fclose(f); } }
+  if (zr) { uint8_t *pm = dlsym(so, "PicoMem"); FILE *f = fopen(zr, "wb"); if (pm && f) fwrite(pm + ZRAM_OFS, 1, 0x2000, f); if (f) fclose(f); }
   if (tf) fclose(tf);
   if (wav) { uint32_t rate = av.timing.sample_rate, t; uint16_t s; rewind(wav);
     fwrite("RIFF", 4, 1, wav); t = wavbytes + 36; fwrite(&t, 4, 1, wav); fwrite("WAVEfmt ", 8, 1, wav);

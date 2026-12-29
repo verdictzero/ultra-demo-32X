@@ -45,10 +45,10 @@ $(B)/m_crt0.o: $(B)/sub.bin $(B)/z80.bin $(GEN)
 $(B)/m68k.elf: $(B)/m_crt0.o $(B)/m_main.o $(XOBJ) $(B)/x_sky.o $(B)/x_md_gen.o src/m68k/m68k.ld; $(M68LD) --no-warn-rwx-segments -z noexecstack -T src/m68k/m68k.ld -Map $(B)/m68k.map -o $@ $(filter %.o,$^)
 $(B)/sub.bin $(B)/m68k.bin: %.bin: %.elf; m68k-linux-gnu-objcopy -O binary $< $@
 
-$(B)/z80.bin: src/z80/crt0.s src/z80/driver.c $(B)/.music
+$(B)/z80.bin: src/z80/crt0.s src/z80/driver.c $(B)/.music tools/ihx2bin.py Makefile
 	sdasz80 -o $(B)/z_crt0.rel src/z80/crt0.s
 	sdcc -mz80 --opt-code-speed -I$(B) -c -o $(B)/z_driver.rel src/z80/driver.c
-	sdcc -mz80 --no-std-crt0 --code-loc 0x40 --data-loc 0x1C00 -o $(B)/z80.ihx $(B)/z_crt0.rel $(B)/z_driver.rel
+	sdcc -mz80 --no-std-crt0 --code-loc 0x50 --data-loc 0x1C00 -o $(B)/z80.ihx $(B)/z_crt0.rel $(B)/z_driver.rel
 	$(PY) tools/ihx2bin.py $(B)/z80.ihx $@ 0x1C00
 
 $(NAME).32x: $(B)/sh2.bin $(B)/sh2.sym $(B)/m68k.bin tools/mkrom.py src/shared/romlayout.h; mkdir -p $(dir $(NAME)) && $(PY) tools/mkrom.py $(B) $(NAME)

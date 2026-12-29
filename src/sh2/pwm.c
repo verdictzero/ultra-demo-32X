@@ -57,8 +57,8 @@ static void kick(int b) {
 void slave_dma(void) { cur ^= 1; kick(cur); fill(buf[cur ^ 1]); }
 void pwm_init(void) {
   int i;
-  PWM_CTL = 0x0185; PWM_CYCLE = 1044;                        /* 23.01 MHz / 1043 = 22.06 kHz */
-  for (i = 0; i < 300; i++) { PWM_L = CENTRE; PWM_R = CENTRE; }
+  PWM_CYCLE = 1044; PWM_CTL = 0x0185;                        /* 23.01 MHz / 1043 = 22.06 kHz */
+  for (i = 0; i < 64; i++) { int t = 5000; while ((PWM_L & 0x8000) && --t) ; PWM_L = CENTRE; PWM_R = CENTRE; }
   for (i = 0; i < LEN * 2; i++) UNCACHED(buf[0])[i] = UNCACHED(buf[1])[i] = CENTRE << 16 | CENTRE;
   R8(0xFFFFFE72) = 0;                                        /* DRCR1: external request */
   R32(0xFFFFFFA8) = 72;                                      /* DMA1 end vector */
